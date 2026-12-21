@@ -13,21 +13,19 @@ type RegisteredCommand = {
   getArgumentCompletions(prefix: string): Array<{ value: string; label: string }> | null;
   handler(args: string, ctx: ExtensionCommandContext): Promise<void>;
 };
-type AppendedEntry = { type: string; data: unknown };
-
-function createExtension(): { command: RegisteredCommand; entries: AppendedEntry[] } {
+function createExtension(): { command: RegisteredCommand; requests: string[] } {
   let command: RegisteredCommand | undefined;
-  const entries: AppendedEntry[] = [];
+  const requests: string[] = [];
   const api = {
     registerCommand(name: string, registered: RegisteredCommand) {
       assert.equal(name, "imv");
       command = registered;
     },
-    registerEntryRenderer() {
-      // Rendering is covered by Pi's API; command behavior asserts the appended data.
-    },
-    appendEntry(type: string, data: unknown) {
-      entries.push({ type, data });
+    registerEntryRenderer() {},
+    sendMessage(message: { content: string; display: boolean }, options: unknown) {
+      assert.deepEqual(options, { triggerTurn: true, deliverAs: "followUp" });
+      assert.equal(message.display, false);
+      requests.push(message.content);
     },
   } as unknown as ExtensionAPI;
 
@@ -36,7 +34,7 @@ function createExtension(): { command: RegisteredCommand; entries: AppendedEntry
     throw new Error("In My Voice did not register /imv");
   }
 
-  return { command, entries };
+  return { command, requests };
 }
 
 function createContext(options: {
@@ -96,7 +94,7 @@ test("/imv profile selects a profile name without reading profile contents", asy
   await mkdir(process.env.IN_MY_VOICE_PROFILE_DIR);
   await writeFile(join(process.env.IN_MY_VOICE_PROFILE_DIR, "work.json"), "private profile contents", "utf8");
 
-  const { command } = createExtension();
+  const { command, requests } = createExtension();
   const { context, notifications } = createContext({ cwd: join(directory, "project") });
   await command.handler("profile work", context);
 
@@ -107,6 +105,10 @@ test("/imv profile selects a profile name without reading profile contents", asy
     config: { selectedProfile: "work" },
   });
   assert.deepEqual(notifications, [{ message: "In My Voice profile selected: work.", type: "info" }]);
+  assert.equal(requests.length, 0);
+  await command.handler("draft", context);
+  assert.match(requests[0]!, /Selected profile: "work"/);
+  assert.doesNotMatch(requests[0]!, /private profile contents/);
 });
 
 test("/imv profile lists profiles through Pi selection when no name is supplied", async (t) => {
@@ -136,7 +138,7 @@ test("/imv profile lists profiles through Pi selection when no name is supplied"
   assert.deepEqual(selectedTitles, ["Select In My Voice profile"]);
 });
 
-test("flow commands append authoritative flow markdown instead of forking behavior", async (t) => {
+test("each flow starts one agent turn without displaying the workflow", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "imv-extension-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const previousAgentDir = process.env.PI_CODING_AGENT_DIR;
@@ -146,25 +148,31 @@ test("flow commands append authoritative flow markdown instead of forking behavi
     else process.env.PI_CODING_AGENT_DIR = previousAgentDir;
   });
 
-  const { command, entries } = createExtension();
+  const { command, requests } = createExtension();
   const { context } = createContext({ cwd: join(directory, "project") });
+  await command.handler("capture", context);
+  await command.handler("organize", context);
   await command.handler("draft", context);
+  await command.handler("revise First line\n\nSecond line", context);
 
-  assert.equal(entries.length, 1);
-  assert.equal(entries[0]?.type, "in-my-voice.flow");
-  assert.deepEqual((entries[0]?.data as { title: string }).title, "In My Voice Draft Flow");
-  assert.match((entries[0]?.data as { markdown: string }).markdown, /Authoritative source: `core\/flows\/draft-flow\.md`/);
-  assert.match((entries[0]?.data as { markdown: string }).markdown, /# Flow: Draft In A Captured Voice/);
+  assert.equal(requests.length, 4);
+  assert.match(requests[0]!, /# Flow: Guided Profile Setup/);
+  assert.match(requests[0]!, /# Flow: Capture Or Update A Voice Profile/);
+  assert.match(requests[0]!, /one question at a time/);
+  assert.match(requests[1]!, /# Flow: Organize Writing Samples/);
+  assert.match(requests[2]!, /# Flow: Draft In A Captured Voice/);
+  assert.match(requests[3]!, /# Flow: Revise For Voice Fidelity/);
+  assert.ok(requests[3]!.endsWith("First line\n\nSecond line"));
 });
 
 test("commands do nothing outside TUI mode", async (t) => {
   const directory = await mkdtemp(join(tmpdir(), "imv-extension-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
 
-  const { command, entries } = createExtension();
+  const { command, requests } = createExtension();
   const { context, notifications } = createContext({ cwd: directory, mode: "print" });
   await command.handler("draft", context);
 
-  assert.deepEqual(entries, []);
+  assert.deepEqual(requests, []);
   assert.deepEqual(notifications, []);
 });

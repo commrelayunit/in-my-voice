@@ -147,9 +147,16 @@ npm install
 `~/.in-my-voice/profiles/*.json` and stores only the selected profile name in Pi
 configuration. It does not read or display private profile contents.
 
-`/imv capture`, `/imv organize`, `/imv draft`, and `/imv revise` render the
-authoritative workflow documents from `core/flows/` so the Pi surface stays
-aligned with Claude, Codex, Gemini CLI, opencode, and generic harness usage.
+In Pi's interactive terminal, `/imv capture` starts a guided conversation.
+Answer one question at a time. If you have no samples, the agent will give you
+short writing scenarios. Confirm before saving, then select the saved profile
+with `/imv profile`.
+
+`/imv organize`, `/imv draft`, and `/imv revise` also start agent turns. You can
+include details inline, e.g. `/imv draft A short follow-up email after a demo`.
+The agent uses the shared workflows in `core/flows/` and asks for missing details.
+These four commands use your configured model. Requests, answers, and profile
+contents the agent reads can enter model context and Pi session history.
 
 ### Cursor, Windsurf, and other generic harnesses
 
